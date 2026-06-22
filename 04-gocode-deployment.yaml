@@ -1,0 +1,32 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: email-validator
+  namespace: pipeline-doctor
+  labels:
+    app: email-validator
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: email-validator
+  template:
+    metadata:
+      labels:
+        app: email-validator
+    spec:
+      volumes:
+        - name: source
+          configMap:
+            name: email-validator-src
+      containers:
+        - name: validator
+          image: golang:1.26.4-alpine
+          command: ["go", "run", "/src/main.go"]
+          volumeMounts:
+            - name: source
+              mountPath: /src
+          resources:
+            limits:
+              cpu: "500m"
+              memory: "512Mi"

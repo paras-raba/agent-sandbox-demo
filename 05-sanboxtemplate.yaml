@@ -1,0 +1,65 @@
+apiVersion: extensions.agents.x-k8s.io/v1alpha1
+kind: SandboxTemplate
+metadata:
+  name: pipeline-doctor-llm-template
+  namespace: pipeline-doctor
+spec:
+  podTemplate:
+    spec:
+      # hostAliases injects /etc/hosts entries — no internal DNS needed for the LLM.
+      # Pattern taken directly from the upstream llm.yaml example.
+      hostAliases:
+      - ip: "192.168.65.254"      # <- replace with $OLLAMA_HOST_IP
+        hostnames:
+        - "ollama.local"
+      serviceAccountName: pipeline-doctor-agent
+      restartPolicy: Never
+      volumes:
+      - name: source-code
+        configMap:
+          name: email-validator-src
+      - name: doctor-script
+        configMap:
+          name: pipeline-doctor-script
+      containers:
+      - name: agent-executor
+        image: golang:1.26.4-alpine
+        command: ["go", "run", "/agent/diagnose.go"]
+        volumeMounts:
+        - name: source-code
+          mountPath: /code
+          readOnly: true
+        - name: doctor-script
+          mountPath: /agent
+          readOnly: true
+        env:
+        - name: LLM_API_BASE
+          value: "http://ollama.local:11434"
+        - name: LLM_MODEL
+          value: "llama3.2:1b"
+        - name: TARGET_NAMESPACE
+          value: "pipeline-doctor"
+        - name: TARGET_APP_LABEL
+          value: "app=email-validator"
+        resources:
+          limits:
+            cpu: "1"
+            memory: "512Mi"
+  # NetworkPolicy mirrors the llm.yaml upstream pattern:
+  # allow egress to the specific Ollama host, block all other private IPs.
+  networkPolicy:
+    egress:
+    - to:
+      - ipBlock:
+          cidr: "192.168.65.254/32"   # <- replace with $OLLAMA_HOST_IP/32
+      ports:
+      - protocol: TCP
+        port: 11434
+    - to:
+      - ipBlock:
+          cidr: "0.0.0.0/0"
+          except:
+          - "10.0.0.0/8"
+          - "172.16.0.0/12"
+          - "192.168.0.0/16"
+          - "169.254.0.0/16"

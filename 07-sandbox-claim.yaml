@@ -1,0 +1,15 @@
+apiVersion: extensions.agents.x-k8s.io/v1alpha1
+kind: SandboxClaim
+metadata:
+  name: pipeline-doctor-run-42
+  namespace: pipeline-doctor
+  labels:
+    pipeline.codestudio.acquia.com/target-app: "email-validator"
+    pipeline.codestudio.acquia.com/run-id: "42"
+spec:
+  sandboxTemplateRef:
+    name: pipeline-doctor-llm-template
+  warmpool: "pipeline-doctor-pool"
+  lifecycle:
+    ttlSecondsAfterFinished: 300
+    shutdownPolicy: Delete

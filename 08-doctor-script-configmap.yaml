@@ -1,0 +1,88 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pipeline-doctor-script
+  namespace: pipeline-doctor
+  labels:
+    app: pipeline-doctor
+data:
+  diagnose.go: |
+    package main
+
+    import (
+        "bytes"
+        "encoding/json"
+        "fmt"
+        "io"
+        "log"
+        "net/http"
+        "os"
+    )
+
+    type OllamaRequest struct {
+        Model  string `json:"model"`
+        Prompt string `json:"prompt"`
+        Stream bool   `json:"stream"`
+    }
+
+    type OllamaResponse struct {
+        Response string `json:"response"`
+    }
+
+    func main() {
+        src, err := os.ReadFile("/code/main.go")
+        if err != nil {
+            log.Fatalf("[doctor] failed to read source code: %v", err)
+        }
+
+        apiBase := os.Getenv("LLM_API_BASE")
+        if apiBase == "" {
+            apiBase = "http://ollama.local:11434"
+        }
+        model := os.Getenv("LLM_MODEL")
+        if model == "" {
+            model = "llama3.2:1b"
+        }
+
+        prompt := fmt.Sprintf(
+            "You are an expert Go engineer acting as a CI Pipeline Doctor.\n"+
+                "Analyze the following Go source code, identify every bug, explain why each one\n"+
+                "causes a runtime failure, and provide the fully corrected source.\n\n"+
+                "Source code:\n```go\n%s\n```\n\n"+
+                "Reply in this exact format:\n"+
+                "1. BUG IDENTIFIED: <one-line description>\n"+
+                "2. ROOT CAUSE: <detailed explanation>\n"+
+                "3. CORRECTED CODE:\n```go\n<fixed source>\n```",
+            string(src),
+        )
+
+        payload, err := json.Marshal(OllamaRequest{
+            Model:  model,
+            Prompt: prompt,
+            Stream: false,
+        })
+        if err != nil {
+            log.Fatalf("[doctor] failed to marshal request: %v", err)
+        }
+
+        log.Printf("[doctor] sending source to %s (model: %s) ...\n", apiBase, model)
+        resp, err := http.Post(apiBase+"/api/generate", "application/json", bytes.NewReader(payload))
+        if err != nil {
+            log.Fatalf("[doctor] LLM call failed: %v", err)
+        }
+        defer resp.Body.Close()
+
+        body, err := io.ReadAll(resp.Body)
+        if err != nil {
+            log.Fatalf("[doctor] failed to read LLM response: %v", err)
+        }
+
+        var ollamaResp OllamaResponse
+        if err := json.Unmarshal(body, &ollamaResp); err != nil {
+            log.Fatalf("[doctor] failed to parse LLM response: %v\nraw body: %s", err, string(body))
+        }
+
+        fmt.Println("\n========== Pipeline Doctor Diagnosis ==========")
+        fmt.Println(ollamaResp.Response)
+        fmt.Println("================================================")
+    }

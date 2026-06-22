@@ -1,0 +1,38 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: email-validator-src
+  namespace: pipeline-doctor
+  labels:
+    app: email-validator
+data:
+  main.go: |
+    package main
+
+    import (
+        "fmt"
+        "log"
+        "regexp"
+    )
+
+    // validateEmail checks if the given string is a valid email address.
+    // BUG: FindStringSubmatch returns only the full match when the regex has
+    // no capture groups. Accessing matches[1] therefore always panics at runtime.
+    func validateEmail(email string) bool {
+        re := regexp.MustCompile("^[a-zA-Z0-9._%+\\-]+@[a-zA-Z0-9.\\-]+\\.[a-zA-Z]{2,4}$")
+        matches := re.FindStringSubmatch(email)
+        return matches[1] != "" // panic: index out of range [1] with length 1
+    }
+
+    func main() {
+        emails := []string{
+            "alice@acquia.com",
+            "bob@codestudio.io",
+            "not-an-email",
+        }
+        log.Println("email-validator service starting...")
+        for _, email := range emails {
+            fmt.Printf("%-30s -> valid=%v\n", email, validateEmail(email))
+        }
+        log.Println("done.")
+    }
